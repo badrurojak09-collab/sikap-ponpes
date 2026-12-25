@@ -51,6 +51,8 @@
             </div>
         </div>
 
+        @include('sp._rekomendasi', ['rekomendasi' => $rekomendasi])
+
         @if (auth()->user()->isAdmin() && $pelanggaran->status !== 'dibatalkan')
             <div class="kartu">
                 <div class="kartu-kepala"><span class="kartu-judul">Override poin (admin)</span></div>

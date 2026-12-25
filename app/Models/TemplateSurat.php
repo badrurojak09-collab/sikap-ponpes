@@ -29,6 +29,8 @@ class TemplateSurat extends Model
         '{{nomor_surat}}' => 'Nomor surat',
         '{{tanggal}}' => 'Tanggal surat',
         '{{tahun_ajaran}}' => 'Tahun ajaran',
+        '{{nama_pondok}}' => 'Nama pondok dari Pengaturan',
+        '{{alamat_pondok}}' => 'Alamat pondok dari Pengaturan',
         '{{ringkasan_pelanggaran}}' => 'Daftar pelanggaran pemicu',
     ];
 

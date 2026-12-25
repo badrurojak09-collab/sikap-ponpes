@@ -56,6 +56,8 @@
     </div>
 </div>
 
+@include('sp._rekomendasi', ['rekomendasi' => $rekomendasi])
+
 <form method="GET" class="kartu kartu-isi mb-4 flex flex-wrap items-end gap-3">
     <div class="w-full sm:w-56">
         <label class="form-label" for="tahun_ajaran_id">Tahun ajaran riwayat</label>

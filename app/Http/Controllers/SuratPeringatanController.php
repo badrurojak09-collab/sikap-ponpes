@@ -147,6 +147,22 @@ class SuratPeringatanController extends Controller
             ->with('sukses', 'Eskalasi SP diajukan dan menunggu verifikasi Keamanan.');
     }
 
+    /** Proses rekomendasi SP otomatis menjadi draf SP. */
+    public function prosesRekomendasi(Request $request, Santri $santri)
+    {
+        Gate::authorize('view', $santri);
+
+        $sp = $this->service->prosesRekomendasi($santri, $request->user());
+
+        if (! $sp) {
+            return back()->with('galat', 'Belum ada level SP baru yang perlu diproses. Poin belum mencapai ambang berikutnya atau SP sudah terbit.');
+        }
+
+        return redirect()
+            ->route('sp.show', $sp)
+            ->with('sukses', 'Draf SP '.$sp->level.' siap diajukan. Lanjutkan ke verifikasi Keamanan.');
+    }
+
     public function cetak(SuratPeringatan $sp)
     {
         Gate::authorize('cetak', $sp);

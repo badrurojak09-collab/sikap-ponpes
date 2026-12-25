@@ -78,6 +78,10 @@ Route::middleware('auth')->group(function () use ($staf) {
         ->middleware('role:admin,ustaz')
         ->name('santri.eskalasi');
 
+    Route::post('/santri/{santri}/rekomendasi-sp', [SuratPeringatanController::class, 'prosesRekomendasi'])
+        ->middleware('role:admin,keamanan,pengasuh')
+        ->name('sp.rekomendasi');
+
     /* ----------------------------- Surat Peringatan ------------------------- */
     Route::get('/sp', [SuratPeringatanController::class, 'index'])
         ->middleware("role:{$staf},pemilik")

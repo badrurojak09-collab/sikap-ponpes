@@ -3,6 +3,7 @@
 namespace App\Services;
 
 use App\Models\Pelanggaran;
+use App\Models\Pengaturan;
 use App\Models\SuratPeringatan;
 use App\Models\TemplateSurat;
 use Illuminate\Support\Carbon;
@@ -38,6 +39,8 @@ class SuratRenderer
             '{{nomor_surat}}' => e((string) ($sp->nomor_surat ?? '-')),
             '{{tanggal}}' => e($tanggal->translatedFormat('d F Y')),
             '{{tahun_ajaran}}' => e((string) $tahunAjaran?->nama),
+            '{{nama_pondok}}' => e(Pengaturan::teks('nama_pondok', 'Pondok Pesantren')),
+            '{{alamat_pondok}}' => e(Pengaturan::teks('alamat_pondok', '')),
             '{{ringkasan_pelanggaran}}' => $this->ringkasanPelanggaran($pelanggaran),
         ];
 
@@ -74,7 +77,7 @@ class SuratRenderer
     {
         return new TemplateSurat([
             'nama' => 'Template bawaan',
-            'kop' => 'PONDOK PESANTREN AL-HIKMAH<br>Jl. Raya Pesantren No. 1, Jawa Timur',
+            'kop' => '{{nama_pondok}}<br>{{alamat_pondok}}',
             'isi' => "Yang bertanda tangan di bawah ini menetapkan Surat Peringatan {{level_sp}} kepada:\n\nNama santri: {{nama_santri}}\nNIS: {{nis}}\nJenjang: {{jenjang}}\nKamar: {{kamar}}\n\nPoin tahun ajaran berjalan: {{poin_tahun_ini}}\nPoin akumulasi: {{poin_akumulasi}}\n\nPelanggaran pemicu:\n{{ringkasan_pelanggaran}}",
             'jabatan_keamanan' => 'Kepala Keamanan',
             'jabatan_pengasuh' => 'Pengasuh',

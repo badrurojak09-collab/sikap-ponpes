@@ -2,6 +2,7 @@
 
 namespace Tests\Feature;
 
+use App\Models\Pengaturan;
 use App\Models\Santri;
 use App\Models\SuratPeringatan;
 use App\Models\TahunAjaran;
@@ -136,6 +137,35 @@ class ApprovalSpTest extends TestCase
         $this->assertNotSame($nomor[0], $nomor[1]);
         $this->assertStringContainsString('001', $nomor[0]);
         $this->assertStringContainsString('002', $nomor[1]);
+    }
+
+    public function test_nomor_surat_memakai_kode_pondok_dari_pengaturan(): void
+    {
+        $this->aturPengaturan([
+            'sp1_poin' => 10,
+            'format_nomor_surat' => 'SP-{level}/{urut}/PP-{pondok}/{tahun_ajaran}',
+        ]);
+        Pengaturan::simpan('nama_pondok', 'Pondok Pesantren Nurul Huda');
+
+        $ta = $this->tahunAjaran();
+        $santri = $this->santri();
+        $kategori = $this->kategori('berat', 30);
+        $keamanan = $this->keamanan();
+        $pengasuh = $this->pengasuh();
+
+        app(PelanggaranService::class)->catat([
+            'santri_id' => $santri->id,
+            'kategori_id' => $kategori->id,
+            'tahun_ajaran_id' => $ta->id,
+            'tanggal' => now()->toDateString(),
+        ], $keamanan);
+
+        $sp = SuratPeringatan::where('santri_id', $santri->id)->firstOrFail();
+        $this->actingAs($keamanan)->post("/sp/{$sp->id}/ajukan");
+        $this->actingAs($keamanan)->post("/sp/{$sp->id}/verifikasi");
+        $this->actingAs($pengasuh)->post("/sp/{$sp->id}/setujui");
+
+        $this->assertStringContainsString('PP-NURULHUDA', (string) $sp->fresh()->nomor_surat);
     }
 
     public function test_approval_ditolak_bila_status_tidak_sesuai(): void

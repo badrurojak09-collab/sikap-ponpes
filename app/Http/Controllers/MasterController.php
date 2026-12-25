@@ -6,7 +6,6 @@ use App\Http\Requests\JenjangRequest;
 use App\Http\Requests\KategoriRequest;
 use App\Http\Requests\TahunAjaranRequest;
 use App\Http\Requests\TemplateSuratRequest;
-use App\Jobs\ArsipTahunanJob;
 use App\Models\Jenjang;
 use App\Models\KategoriPelanggaran;
 use App\Models\Pengaturan;
@@ -124,13 +123,8 @@ class MasterController extends Controller
             'konfirmasi' => ['accepted'],
         ], ['konfirmasi.accepted' => 'Centang konfirmasi sebelum menutup tahun ajaran.']);
 
+        // Penutupan tahun ajaran berjalan langsung (manual), tanpa antrean job.
         try {
-            if ($request->boolean('lewat_antrean')) {
-                ArsipTahunanJob::dispatch($tahunAjaran->id, $request->user()->id);
-
-                return back()->with('sukses', 'Job arsip tahunan dimasukkan ke antrean. Jalankan queue worker untuk memprosesnya.');
-            }
-
             $hasil = $reset->tutup($tahunAjaran, $request->user());
         } catch (RuntimeException $e) {
             return back()->with('galat', $e->getMessage());

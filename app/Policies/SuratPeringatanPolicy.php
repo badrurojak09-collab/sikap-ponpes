@@ -15,7 +15,7 @@ class SuratPeringatanPolicy
     public function view(User $user, SuratPeringatan $sp): bool
     {
         if ($user->isWali()) {
-            return \App\Models\Pengaturan::nyala('wali_fitur_aktif', false)
+            return \App\Models\Pengaturan::nyala('wali_fitur_aktif', true)
                 && (int) $sp->santri?->wali_user_id === (int) $user->id
                 && $sp->status === 'terbit';
         }
@@ -61,7 +61,7 @@ class SuratPeringatanPolicy
     public function cetak(User $user, SuratPeringatan $sp): bool
     {
         if ($user->isWali()) {
-            return \App\Models\Pengaturan::nyala('wali_fitur_aktif', false)
+            return \App\Models\Pengaturan::nyala('wali_fitur_aktif', true)
                 && (int) $sp->santri?->wali_user_id === (int) $user->id
                 && $sp->status === 'terbit';
         }

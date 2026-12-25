@@ -9,12 +9,16 @@ use App\Models\Pelanggaran;
 use App\Models\Santri;
 use App\Models\TahunAjaran;
 use App\Services\PelanggaranService;
+use App\Services\SuratPeringatanService;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Gate;
 
 class PelanggaranController extends Controller
 {
-    public function __construct(private PelanggaranService $service) {}
+    public function __construct(
+        private PelanggaranService $service,
+        private SuratPeringatanService $surat,
+    ) {}
 
     public function index()
     {
@@ -61,7 +65,10 @@ class PelanggaranController extends Controller
 
         $pelanggaran->load(['santri.jenjang', 'kategori', 'tahunAjaran', 'pencatat']);
 
-        return view('pelanggaran.show', compact('pelanggaran'));
+        return view('pelanggaran.show', [
+            'pelanggaran' => $pelanggaran,
+            'rekomendasi' => $this->surat->rekomendasi($pelanggaran->santri),
+        ]);
     }
 
     public function ubahPoin(Request $request, Pelanggaran $pelanggaran)

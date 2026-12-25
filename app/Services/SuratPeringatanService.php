@@ -19,8 +19,56 @@ class SuratPeringatanService
     ) {}
 
     /**
-     * Buat rekomendasi SP (status draft) bila poin santri sudah melewati ambang
-     * dan belum ada SP berjalan untuk level tersebut.
+     * Rekomendasi SP untuk satu santri pada tahun ajaran aktif.
+     * Level rekomendasi = level tertinggi yang dicapai poin tahun berjalan,
+     * sehingga lonjakan poin langsung merekomendasikan SP3, bukan SP1.
+     */
+    public function rekomendasi(Santri $santri, ?TahunAjaran $tahunAjaran = null): ?array
+    {
+        $tahunAjaran ??= TahunAjaran::aktif();
+
+        if (! $tahunAjaran) {
+            return null;
+        }
+
+        $poin = $this->poin->poinTahunAjaran($santri, $tahunAjaran);
+        $levelPoin = $this->poin->levelUntukPoin($poin);
+        $levelTerbit = $this->levelTerbit($santri, $tahunAjaran);
+
+        $berjalan = SuratPeringatan::query()
+            ->where('santri_id', $santri->id)
+            ->where('tahun_ajaran_id', $tahunAjaran->id)
+            ->whereIn('status', ['draft', 'menunggu_keamanan', 'menunggu_pengasuh'])
+            ->orderByDesc('level')
+            ->first();
+
+        $level = max($levelPoin, (int) ($berjalan?->level ?? 0));
+
+        $status = match (true) {
+            $level < 1 => 'belum_cukup',
+            $level <= $levelTerbit => 'sudah_terbit',
+            $berjalan && $berjalan->level >= $level && $berjalan->status === 'draft' => 'perlu_diproses',
+            $berjalan && $berjalan->level >= $level => 'menunggu_persetujuan',
+            default => 'perlu_diproses',
+        };
+
+        return [
+            'santri' => $santri,
+            'tahun_ajaran' => $tahunAjaran,
+            'poin' => $poin,
+            'level' => $level,
+            'level_poin' => $levelPoin,
+            'level_terbit' => $levelTerbit,
+            'ambang' => $this->poin->ambangLevel($level),
+            'status' => $status,
+            'sp' => $berjalan,
+            'bisa_diproses' => $status === 'perlu_diproses',
+        ];
+    }
+
+    /**
+     * Buat atau naikkan draf SP ke level tertinggi yang dicapai poin.
+     * Satu draf yang belum diajukan akan dinaikkan levelnya, bukan digandakan.
      */
     public function buatRekomendasi(Santri $santri, ?User $user = null, ?string $alasan = null): ?SuratPeringatan
     {
@@ -33,34 +81,54 @@ class SuratPeringatanService
         $poinTahunIni = $this->poin->poinTahunAjaran($santri, $tahunAjaran);
         $level = $this->poin->levelUntukPoin($poinTahunIni);
 
-        if ($level < 1 || $level <= (int) $santri->sp_level_aktif) {
+        if ($level < 1 || $level <= $this->levelTerbit($santri, $tahunAjaran)) {
             return null;
         }
 
-        $sudahAda = SuratPeringatan::query()
+        $berjalan = SuratPeringatan::query()
             ->where('santri_id', $santri->id)
             ->where('tahun_ajaran_id', $tahunAjaran->id)
-            ->where('level', $level)
-            ->whereIn('status', ['draft', 'menunggu_keamanan', 'menunggu_pengasuh', 'terbit'])
-            ->exists();
+            ->whereIn('status', ['draft', 'menunggu_keamanan', 'menunggu_pengasuh'])
+            ->orderByDesc('level')
+            ->first();
 
-        if ($sudahAda) {
-            return null;
+        if ($berjalan && $berjalan->level >= $level) {
+            return $berjalan;
         }
 
-        $sp = SuratPeringatan::create([
-            'santri_id' => $santri->id,
-            'tahun_ajaran_id' => $tahunAjaran->id,
+        $data = [
             'level' => $level,
-            'status' => 'draft',
             'poin_pemicu' => $this->poin->ambangLevel($level),
             'poin_tahun_ini' => $poinTahunIni,
             'poin_akumulasi' => $this->poin->poinAkumulasi($santri),
             'alasan' => $alasan ?? 'Rekomendasi otomatis: poin tahun ajaran berjalan mencapai ambang SP '.$level.'.',
+        ];
+
+        // Draf yang belum diajukan dinaikkan ke level tertinggi supaya tidak ada dua draf.
+        if ($berjalan && $berjalan->status === 'draft') {
+            $berjalan->fill($data)->save();
+
+            return $berjalan;
+        }
+
+        return SuratPeringatan::create($data + [
+            'santri_id' => $santri->id,
+            'tahun_ajaran_id' => $tahunAjaran->id,
+            'status' => 'draft',
             'dibuat_oleh' => $user?->id,
         ]);
+    }
 
-        return $sp;
+    /**
+     * Proses rekomendasi menjadi draf SP oleh pihak berwenang.
+     */
+    public function prosesRekomendasi(Santri $santri, User $user): ?SuratPeringatan
+    {
+        return DB::transaction(fn () => $this->buatRekomendasi(
+            $santri,
+            $user,
+            'Diproses dari rekomendasi SP otomatis tanggal '.now()->format('d/m/Y').'.'
+        ));
     }
 
     /** Ajukan SP ke antrean verifikasi Keamanan. */
@@ -212,7 +280,7 @@ class SuratPeringatanService
     /** Nomor surat berurutan per tahun ajaran. */
     public function nomorBerikutnya(int $tahunAjaranId, int $level): string
     {
-        $format = Pengaturan::teks('format_nomor_surat', 'SP-{level}/{urut}/PP/{tahun_ajaran}');
+        $format = Pengaturan::teks('format_nomor_surat', 'SP-{level}/{urut}/PP-{pondok}/{tahun_ajaran}');
         $tahun = TahunAjaran::find($tahunAjaranId);
 
         $urut = SuratPeringatan::query()
@@ -221,12 +289,13 @@ class SuratPeringatanService
             ->count() + 1;
 
         $buat = fn (int $nomor) => str_replace(
-            ['{level}', '{urut}', '{tahun}', '{tahun_ajaran}'],
+            ['{level}', '{urut}', '{tahun}', '{tahun_ajaran}', '{pondok}'],
             [
                 $level,
                 str_pad((string) $nomor, 3, '0', STR_PAD_LEFT),
                 now()->format('Y'),
                 str_replace('/', '-', (string) ($tahun?->nama ?? now()->format('Y'))),
+                $this->kodePondok(),
             ],
             $format
         );
@@ -240,6 +309,26 @@ class SuratPeringatanService
         }
 
         return $nomorSurat;
+    }
+
+    /** Kode pondok dari pengaturan nama_pondok, misal "Al-Hikmah" menjadi ALHIKMAH. */
+    public function kodePondok(): string
+    {
+        $nama = Pengaturan::teks('nama_pondok', 'Pondok Pesantren');
+        $kode = strtoupper((string) preg_replace('/[^A-Za-z0-9]+/', '', $nama));
+        $kode = (string) preg_replace('/^(PONDOK)?(PESANTREN)?/', '', $kode);
+
+        return $kode !== '' ? $kode : 'PONPES';
+    }
+
+    /** Level SP tertinggi yang sudah terbit pada tahun ajaran ini. */
+    private function levelTerbit(Santri $santri, TahunAjaran $tahunAjaran): int
+    {
+        return (int) SuratPeringatan::query()
+            ->where('santri_id', $santri->id)
+            ->where('tahun_ajaran_id', $tahunAjaran->id)
+            ->where('status', 'terbit')
+            ->max('level');
     }
 
     private function catatLog(

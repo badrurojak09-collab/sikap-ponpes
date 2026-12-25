@@ -30,7 +30,7 @@ Dibangun dengan **Laravel 13**, **Livewire 3**, **Tailwind CSS 4 (Vite)**, dan *
 - **Master data**: klaster jenjang, tahun ajaran, kategori pelanggaran beserta bobot poin, ambang batas SP, template surat SP, dan akun pengguna.
 - **Input pelanggaran** dengan tanggal, kategori, catatan, dan bukti foto (opsional).
 - **Perhitungan poin otomatis** dengan dua lapisan metrik (tahun berjalan dan akumulasi mondok).
-- **Rekomendasi SP otomatis** saat poin melewati ambang (default SP1 = 30, SP2 = 60, SP3 = 100).
+- **Rekomendasi SP otomatis** saat poin melewati ambang (default SP1 = 30, SP2 = 60, SP3 = 100). Rekomendasi selalu memakai level tertinggi yang dicapai poin: satu pelanggaran yang langsung melewati ambang SP3 menghasilkan rekomendasi SP3, bukan SP1. Admin, Keamanan, dan Pengasuh dapat memproses rekomendasi menjadi draf SP dari halaman santri atau detail pelanggaran.
 - **Approval berjenjang**: Keamanan memverifikasi, lalu Pengasuh menyetujui. SP baru terbit setelah dua tahap ini.
 - **Eskalasi kasus oleh ustaz** untuk santri bimbingannya.
 - **Surat SP**: nomor otomatis berurutan per tahun ajaran, variabel dinamis, pratinjau cetak browser, dan unduh PDF (Dompdf). Tampilan cetak dan PDF identik.
@@ -39,7 +39,7 @@ Dibangun dengan **Laravel 13**, **Livewire 3**, **Tailwind CSS 4 (Vite)**, dan *
 - **Sanksi dan pembinaan**: status berjalan/selesai dan kaitan ke SP.
 - **Audit log** untuk perubahan data penting (pelanggaran, poin, SP, master data, akun, penutupan tahun).
 - **Ekspor** CSV dan XLSX untuk data pelanggaran, data santri, dan rekap SP.
-- **Reset tahunan + arsip** secara langsung atau melalui job antrean `database`.
+- **Reset tahunan + arsip** secara manual dari halaman master atau perintah artisan, tanpa antrean job.
 
 ---
 
@@ -66,11 +66,12 @@ Aturan penting:
 
 1. Keamanan atau ustaz mencatat pelanggaran. Bobot poin diambil dari kategori **saat pencatatan** (snapshot), sehingga perubahan bobot tidak mengubah data lama.
 2. `PelanggaranService` membungkus pencatatan, sinkronisasi poin santri, dan pembuatan rekomendasi SP dalam **satu transaksi database**.
-3. Bila poin tahun berjalan melewati ambang dan belum ada SP berjalan untuk level tersebut, sistem membuat **draft SP**.
-4. Draft diajukan (oleh ustaz/keamanan/admin) menjadi `menunggu_keamanan`.
-5. Keamanan memverifikasi: `menunggu_pengasuh`.
-6. Pengasuh menyetujui: `terbit`, nomor surat dibuat, `sp_level_aktif` santri diperbarui.
-7. Setiap tahap dicatat di `sp_persetujuan` (jejak approval) dan `audit_logs`.
+3. Sistem menghitung level SP dari total poin tahun berjalan (level tertinggi yang tercapai). Bila belum ada SP terbit pada level itu, sistem membuat **draft SP** pada level tersebut. Draf yang belum diajukan akan dinaikkan ke level tertinggi, bukan digandakan, sehingga satu pelanggaran besar langsung menghasilkan draf SP3.
+4. Rekomendasi SP tampil di halaman santri dan detail pelanggaran. Admin, Keamanan, dan Pengasuh dapat menekan tombol proses untuk membuat draf SP, lalu melanjutkan alur persetujuan.
+5. Draft diajukan (oleh ustaz/keamanan/admin) menjadi `menunggu_keamanan`.
+6. Keamanan memverifikasi: `menunggu_pengasuh`.
+7. Pengasuh menyetujui: `terbit`, nomor surat dibuat, `sp_level_aktif` santri diperbarui.
+8. Setiap tahap dicatat di `sp_persetujuan` (jejak approval) dan `audit_logs`.
 
 Status SP: `draft`, `menunggu_keamanan`, `menunggu_pengasuh`, `terbit`, `ditolak`, `dibatalkan`.
 
@@ -90,15 +91,14 @@ Arsip tahun sebelumnya disimpan di tabel `arsip_tahunan` (total poin, jumlah pel
 
 ## Reset tahunan dan arsip
 
-Dua cara menjalankan penutupan tahun ajaran:
+Penutupan tahun ajaran berjalan manual dan langsung, tanpa antrean job:
 
-1. **Langsung** dari menu *Master Data → Tahun Ajaran → Tutup tahun ajaran* (admin, wajib centang konfirmasi).
-2. **Lewat antrean**: centang "Lewat antrean (job)" pada form yang sama, atau jalankan:
+1. Dari menu *Master Data → Tahun Ajaran → Tutup tahun ajaran* (admin, wajib centang konfirmasi).
+2. Atau lewat perintah artisan:
 
 ```bash
 php artisan tahun-ajaran:tutup "2026/2027"
-php artisan tahun-ajaran:tutup --queue        # memakai job antrean database
-php artisan queue:work --queue=default        # proses job
+php artisan tahun-ajaran:tutup               # memakai tahun ajaran aktif
 ```
 
 `ResetTahunanService::tutup()` melakukan semuanya dalam satu transaksi: membuat arsip, mereset poin tahun berjalan, menandai tahun ditutup, dan mengaktifkan tahun ajaran berikutnya.
@@ -109,8 +109,8 @@ php artisan queue:work --queue=default        # proses job
 
 Diatur di *Master Data → Pengaturan Sistem*:
 
-- **Aktifkan fitur wali santri**: bila mati, halaman wali mengembalikan 403.
-- **Wajibkan data wali saat input santri**: bila mati, data wali opsional (default).
+- **Aktifkan fitur wali santri**: aktif secara default. Bila dimatikan, halaman wali mengembalikan 403.
+- **Wajibkan data wali saat input santri**: mati secara default, sehingga data wali boleh kosong saat input santri. Bila dinyalakan, nama dan telepon wali wajib diisi.
 
 Santri hanya terhubung ke akun wali bila admin memilih akun wali pada form santri.
 
@@ -164,12 +164,6 @@ php artisan serve           # atau: php artisan dev
 
 Untuk pengembangan cepat dengan SQLite, isi `.env` dengan `DB_CONNECTION=sqlite` dan `DB_DATABASE=/path/absolut/database/database.sqlite`, lalu jalankan `php artisan migrate --seed`.
 
-Antrean (job arsip tahunan):
-
-```bash
-php artisan queue:work
-```
-
 ---
 
 ## Pengujian
@@ -178,9 +172,9 @@ php artisan queue:work
 php artisan test
 ```
 
-- 51 feature test lulus (179 assertion).
+- 54 feature test lulus (197 assertion).
 - Basis data test memakai **SQLite in-memory** (`phpunit.xml`), terpisah dari MySQL produksi.
-- Cakupan: login dan pembatasan akun, RBAC tiap peran, perhitungan poin dua lapisan, ambang SP, draft SP otomatis, approval berjenjang, penolakan, eskalasi ustaz, nomor surat berurutan, reset tahunan + arsip, job antrean, toggle fitur wali, render dan PDF surat SP, audit log, ekspor CSV/XLSX.
+- Cakupan: login dan pembatasan akun, RBAC tiap peran, perhitungan poin dua lapisan, ambang SP, draft SP otomatis, approval berjenjang, penolakan, eskalasi ustaz, nomor surat berurutan, reset tahunan + arsip, rekomendasi SP3 untuk lonjakan poin, proses rekomendasi menjadi draf, toggle fitur wali, render dan PDF surat SP, audit log, ekspor CSV/XLSX (dibaca ulang dengan PhpSpreadsheet).
 
 ---
 
@@ -195,7 +189,6 @@ app/
 │   ├── Middleware/EnsureRole.php            # pembatas peran
 │   ├── Middleware/EnsureFiturWaliAktif.php  # toggle fitur wali
 │   └── Requests/                            # validasi form
-├── Jobs/ArsipTahunanJob.php                 # job antrean database
 ├── Livewire/TabelPelanggaran.php            # tabel pelanggaran dengan filter langsung
 ├── Models/                                  # Santri, Pelanggaran, SuratPeringatan, dll.
 ├── Policies/                                # otorisasi per model
@@ -223,14 +216,14 @@ resources/
     └── ...                                  # dashboard, santri, pelanggaran, master, dll.
 
 public/build/                                # hasil `npm run build` (di-commit)
-tests/Feature/                               # 51 feature test
+tests/Feature/                               # 54 feature test
 ```
 
 ---
 
 ## Catatan deploy shared hosting
 
-1. **PHP 8.3** dengan ekstensi: `pdo_mysql`, `mbstring`, `dom`/`xml`, `zip`, `gd`, `fileinfo`, `openssl`, `bcmath`.
+1. **PHP 8.5** dengan ekstensi: `pdo_mysql`, `mbstring`, `dom`/`xml`, `zip`, `gd`, `fileinfo`, `openssl`, `bcmath`. Ekstensi `zip`, `gd`, `dom`, `xml`, dan `mbstring` wajib karena ekspor XLSX memakai PhpSpreadsheet.
 2. **MySQL 8** — buat database dan user, lalu isi `.env`:
 
 ```env
@@ -246,7 +239,7 @@ DB_USERNAME=nama_user
 DB_PASSWORD=sandi_kuat
 
 SESSION_DRIVER=database
-QUEUE_CONNECTION=database
+QUEUE_CONNECTION=sync
 CACHE_STORE=database
 ```
 
@@ -258,22 +251,20 @@ composer install --no-dev --optimize-autoloader
 php artisan migrate --force
 php artisan db:seed --force        # hanya untuk instalasi baru
 php artisan storage:link           # agar bukti foto bisa tampil
-php artisan config:cache && php artisan route:cache && php artisan view:cache
+php artisan optimize
 ```
 
 5. Jika document root tidak bisa diarahkan ke `public`, tambahkan `.htaccess` di root yang mengarahkan ke `public/`.
-6. Untuk job arsip tahunan, tambahkan cron setiap menit:
-   `php /path/artisan schedule:run` atau jalankan `php artisan queue:work --stop-when-empty` dari cron.
-7. Folder `storage` dan `bootstrap/cache` harus bisa ditulis (biasanya `775`).
+6. Folder `storage` dan `bootstrap/cache` harus bisa ditulis (biasanya `775`).
 
 ---
 
 ## Catatan teknis dan keputusan
 
-- **PHP 8.3**: seluruh dependensi dikunci agar cocok PHP 8.3. `openspout/openspout` v5 membutuhkan PHP 8.4, sedangkan v4 terkena security advisory (pembaca ODS/XLSX, `PKSA-fzw3-cjhk-3239`). Karena aplikasi hanya **menulis** berkas, ekspor XLSX dibuat sendiri di `App\Services\ExportService` memakai `ZipArchive` (format Office Open XML). Hasilnya tetap `.xlsx` yang bisa dibuka Excel/LibreOffice, tanpa paket tambahan, dan CSV juga tersedia.
-- **Queue** memakai koneksi `database`, tanpa Redis/Horizon.
+- **PHP 8.5**: dependensi dikunci dengan `php: ^8.3`, sehingga tetap jalan di PHP 8.3 ke atas. Ekspor XLSX memakai `phpoffice/phpspreadsheet` ^5.13 (header tebal berwarna, baris beku, filter otomatis, lebar kolom). Paket ini memerlukan `ext-zip`, `ext-gd`, `ext-dom`, `ext-xml`, dan `ext-mbstring`.
+- **Queue** memakai koneksi `sync` secara bawaan; penutupan tahun ajaran tidak memakai antrean, tanpa Redis/Horizon.
 - **Audit log** tidak punya route ubah/hapus. Uji otomatis memastikan metode `PUT`/`DELETE` ditolak.
-- **Nomor surat** dibuat berurutan per tahun ajaran dengan pengecekan bentrok nomor. Format dapat diubah di Pengaturan, token yang didukung: `{level}`, `{urut}`, `{tahun}`, `{tahun_ajaran}`.
+- **Nomor surat** dibuat berurutan per tahun ajaran dengan pengecekan bentrok nomor. Format dapat diubah di Pengaturan, token yang didukung: `{level}`, `{urut}`, `{tahun}`, `{tahun_ajaran}`, dan `{pondok}`. Token `{pondok}` diambil dari pengaturan nama pondok (contoh "Pondok Pesantren Al-Hikmah" menjadi `ALHIKMAH`), jadi nama pondok tidak ditulis langsung di kode atau template.
 - **Surat SP**: satu view (`resources/views/sp/surat.blade.php`) dipakai untuk cetak browser dan PDF, sehingga hasilnya sama. Nilai variabel di-escape agar aman.
 - **Reset tahunan** membungkus seluruh proses dalam transaksi database.
 - **Seeder** memakai `mt_srand` agar data demo konsisten.

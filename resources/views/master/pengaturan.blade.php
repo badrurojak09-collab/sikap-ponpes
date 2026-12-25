@@ -24,8 +24,8 @@
             <div>
                 <label class="form-label" for="format_nomor_surat">Format nomor surat</label>
                 <input type="text" name="format_nomor_surat" id="format_nomor_surat" class="form-input"
-                       value="{{ old('format_nomor_surat', $nilai['format_nomor_surat'] ?? 'SP-{level}/{urut}/PP/{tahun}') }}" required>
-                <p class="form-bantuan">Token: {level}, {urut} (berurutan per tahun ajaran), {tahun}, {tahun_ajaran}.</p>
+                       value="{{ old('format_nomor_surat', $nilai['format_nomor_surat'] ?? 'SP-{level}/{urut}/PP-{pondok}/{tahun_ajaran}') }}" required>
+                <p class="form-bantuan">Token: {level}, {urut} (berurutan per tahun ajaran), {tahun}, {tahun_ajaran}, {pondok} (kode dari nama pondok di atas, contoh ALHIKMAH).</p>
             </div>
         </div>
     </div>
@@ -59,7 +59,7 @@
         <div class="kartu-isi space-y-3">
             <label class="flex items-start gap-3 text-sm">
                 <input type="checkbox" name="wali_fitur_aktif" value="1" class="mt-1"
-                       @checked(old('wali_fitur_aktif', \App\Models\Pengaturan::nyala('wali_fitur_aktif', false)))>
+                       @checked(old('wali_fitur_aktif', \App\Models\Pengaturan::nyala('wali_fitur_aktif', true)))>
                 <span>
                     <strong>Aktifkan fitur wali santri</strong><br>
                     Bila mati, menu dan halaman wali tidak bisa diakses (403).
@@ -67,7 +67,7 @@
             </label>
             <label class="flex items-start gap-3 text-sm">
                 <input type="checkbox" name="wali_wajib" value="1" class="mt-1"
-                       @checked(old('wali_wajib', \App\Models\Pengaturan::nyala('wali_wajib', false)))>
+                       @checked(old('wali_wajib', \App\Models\Pengaturan::nyala('wali_wajib', true)))>
                 <span>
                     <strong>Wajibkan data wali saat input santri</strong><br>
                     Bila mati, data wali tetap opsional.

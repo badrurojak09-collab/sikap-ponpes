@@ -2,14 +2,17 @@
 
 namespace App\Services;
 
+use PhpOffice\PhpSpreadsheet\Cell\Coordinate;
+use PhpOffice\PhpSpreadsheet\Spreadsheet;
+use PhpOffice\PhpSpreadsheet\Style\Alignment;
+use PhpOffice\PhpSpreadsheet\Style\Fill;
+use PhpOffice\PhpSpreadsheet\Writer\Xlsx as PenulisXlsx;
 use Symfony\Component\HttpFoundation\StreamedResponse;
-use ZipArchive;
 
 /**
- * Export ringan: CSV dan XLSX tanpa dependensi eksternal.
- * XLSX dibuat langsung sebagai Office Open XML (SpreadsheetML) di dalam ZIP.
- * Semua paket openspout yang tersedia untuk PHP 8.3 terkena security advisory
- * pada pembaca file, jadi penulisan XLSX dilakukan sendiri di sini.
+ * Export CSV dan XLSX.
+ * XLSX dibuat dengan PhpSpreadsheet (butuh ext-zip, ext-gd, ext-dom, ext-xml,
+ * ext-mbstring yang tersedia di PHP 8.5 cPanel).
  */
 class ExportService
 {
@@ -43,87 +46,78 @@ class ExportService
         return is_scalar($nilai) ? (string) $nilai : '';
     }
 
-    private function kolom(int $indeks): string
+    private function nilaiSel(mixed $nilai): string|int|float
     {
-        $huruf = '';
-        $indeks++;
-        while ($indeks > 0) {
-            $sisa = ($indeks - 1) % 26;
-            $huruf = chr(65 + $sisa).$huruf;
-            $indeks = (int) (($indeks - $sisa - 1) / 26);
-        }
-
-        return $huruf;
+        return match (true) {
+            is_int($nilai), is_float($nilai) => $nilai,
+            is_bool($nilai) => $nilai ? 1 : 0,
+            is_scalar($nilai) => (string) $nilai,
+            default => '',
+        };
     }
 
     private function buatXlsx(string $judul, array $header, array $baris): string
     {
-        $semua = array_merge([$header], array_map(fn ($barisItem) => array_map(fn ($v) => $this->teksSel($v), $barisItem), $baris));
+        $spreadsheet = new Spreadsheet();
+        $lembar = $spreadsheet->getActiveSheet();
+        $lembar->setTitle($this->namaLembar($judul));
 
-        $xmlLembar = '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>'
-            .'<worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main">'
-            .'<sheetData>';
+        $semua = array_merge(
+            [array_values($header)],
+            array_map(fn ($item) => array_values(array_map(fn ($v) => $this->nilaiSel($v), (array) $item)), $baris)
+        );
 
-        foreach ($semua as $indeksBaris => $sel) {
-            $nomorBaris = $indeksBaris + 1;
-            $xmlLembar .= '<row r="'.$nomorBaris.'">';
-            foreach (array_values($sel) as $indeksKolom => $nilai) {
-                $referensi = $this->kolom($indeksKolom).$nomorBaris;
-                $gaya = $indeksBaris === 0 ? ' s="1"' : '';
-                $xmlLembar .= '<c r="'.$referensi.'" t="inlineStr"'.$gaya.'><is><t xml:space="preserve">'
-                    .htmlspecialchars($nilai, ENT_XML1 | ENT_QUOTES, 'UTF-8').'</t></is></c>';
+        $lembar->fromArray($semua, null, 'A1', true);
+
+        $jumlahKolom = max(1, count($header));
+        $kolomAkhir = Coordinate::stringFromColumnIndex($jumlahKolom);
+        $jumlahBaris = count($semua);
+
+        $lembar->getStyle('A1:'.$kolomAkhir.'1')->applyFromArray([
+            'font' => [
+                'bold' => true,
+                'color' => ['rgb' => 'FFFFFFFF'],
+            ],
+            'fill' => [
+                'fillType' => Fill::FILL_SOLID,
+                'startColor' => ['rgb' => 'FF065F46'],
+            ],
+            'alignment' => [
+                'horizontal' => Alignment::HORIZONTAL_CENTER,
+                'vertical' => Alignment::VERTICAL_CENTER,
+            ],
+        ]);
+
+        $lembar->freezePane('A2');
+        $lembar->setAutoFilter('A1:'.$kolomAkhir.max(1, $jumlahBaris));
+
+        foreach (range(1, $jumlahKolom) as $indeks) {
+            $huruf = Coordinate::stringFromColumnIndex($indeks);
+            $lebar = mb_strlen((string) ($header[$indeks - 1] ?? ''));
+
+            foreach (array_slice($semua, 1) as $isiBaris) {
+                $lebar = max($lebar, mb_strlen($this->teksSel($isiBaris[$indeks - 1] ?? '')));
             }
-            $xmlLembar .= '</row>';
+
+            $lembar->getColumnDimension($huruf)->setWidth(min(45, max(10, $lebar + 2)));
         }
 
-        $xmlLembar .= '</sheetData></worksheet>';
+        $berkas = tempnam(sys_get_temp_dir(), 'sikap-xlsx-');
+        (new PenulisXlsx($spreadsheet))->save($berkas);
 
-        $file = [
-            '[Content_Types].xml' => '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>'
-                .'<Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types">'
-                .'<Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/>'
-                .'<Default Extension="xml" ContentType="application/xml"/>'
-                .'<Override PartName="/xl/workbook.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet.main+xml"/>'
-                .'<Override PartName="/xl/worksheets/sheet1.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.worksheet+xml"/>'
-                .'<Override PartName="/xl/styles.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.styles+xml"/>'
-                .'</Types>',
-            '_rels/.rels' => '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>'
-                .'<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">'
-                .'<Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument" Target="xl/workbook.xml"/>'
-                .'</Relationships>',
-            'xl/workbook.xml' => '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>'
-                .'<workbook xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships">'
-                .'<sheets><sheet name="'.htmlspecialchars(mb_substr($judul, 0, 28), ENT_XML1, 'UTF-8').'" sheetId="1" r:id="rId1"/></sheets>'
-                .'</workbook>',
-            'xl/_rels/workbook.xml.rels' => '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>'
-                .'<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">'
-                .'<Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/worksheet" Target="worksheets/sheet1.xml"/>'
-                .'<Relationship Id="rId2" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/styles" Target="styles.xml"/>'
-                .'</Relationships>',
-            'xl/styles.xml' => '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>'
-                .'<styleSheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main">'
-                .'<fonts count="2"><font><sz val="11"/><name val="Calibri"/></font><font><b/><sz val="11"/><color rgb="FFFFFFFF"/><name val="Calibri"/></font></fonts>'
-                .'<fills count="3"><fill><patternFill patternType="none"/></fill><fill><patternFill patternType="gray125"/></fill>'
-                .'<fill><patternFill patternType="solid"><fgColor rgb="FF065F46"/><bgColor indexed="64"/></patternFill></fill></fills>'
-                .'<borders count="1"><border><left/><right/><top/><bottom/><diagonal/></border></borders>'
-                .'<cellStyleXfs count="1"><xf numFmtId="0" fontId="0" fillId="0" borderId="0"/></cellStyleXfs>'
-                .'<cellXfs count="2"><xf numFmtId="0" fontId="0" fillId="0" borderId="0" xfId="0"/>'
-                .'<xf numFmtId="0" fontId="1" fillId="2" borderId="0" xfId="0" applyFont="1" applyFill="1"/></cellXfs>'
-                .'</styleSheet>',
-            'xl/worksheets/sheet1.xml' => $xmlLembar,
-        ];
-
-        $sementara = tempnam(sys_get_temp_dir(), 'sikap-xlsx-');
-        $zip = new ZipArchive();
-        $zip->open($sementara, ZipArchive::OVERWRITE);
-        foreach ($file as $nama => $isi) {
-            $zip->addFromString($nama, $isi);
-        }
-        $zip->close();
-
-        $biner = (string) file_get_contents($sementara);
-        @unlink($sementara);
+        $biner = (string) file_get_contents($berkas);
+        @unlink($berkas);
+        $spreadsheet->disconnectWorksheets();
 
         return $biner;
+    }
+
+    /** Judul lembar harus valid: maksimal 31 karakter tanpa karakter terlarang. */
+    private function namaLembar(string $judul): string
+    {
+        $bersih = trim((string) preg_replace('/[\\\\\\/?*\\[\\]:]+/u', ' ', $judul));
+        $bersih = mb_substr($bersih !== '' ? $bersih : 'Data', 0, 31);
+
+        return $bersih !== '' ? $bersih : 'Data';
     }
 }

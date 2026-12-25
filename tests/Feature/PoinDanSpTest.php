@@ -86,7 +86,7 @@ class PoinDanSpTest extends TestCase
         $this->assertSame(35, $sp->poin_tahun_ini);
     }
 
-    public function test_tidak_ada_sp_ganda_untuk_level_yang_sama(): void
+    public function test_draf_tunggal_dinaikkan_ke_level_tertinggi(): void
     {
         $ta = $this->tahunAjaran();
         $santri = $this->santri();
@@ -104,7 +104,74 @@ class PoinDanSpTest extends TestCase
             ], $keamanan);
         }
 
-        $this->assertSame(1, SuratPeringatan::where('santri_id', $santri->id)->where('level', 1)->count());
+        // 70 poin melewati ambang SP2: draf SP1 dinaikkan, bukan digandakan.
+        $daftar = SuratPeringatan::where('santri_id', $santri->id)->get();
+        $this->assertCount(1, $daftar);
+        $this->assertSame(2, $daftar->first()->level);
+    }
+
+    public function test_pelanggaran_besar_langsung_merekomendasikan_sp3(): void
+    {
+        $this->aturPengaturan(['sp1_poin' => 10, 'sp2_poin' => 20, 'sp3_poin' => 30]);
+        $ta = $this->tahunAjaran();
+        $santri = $this->santri();
+        $kategori = $this->kategori('berat', 35);
+
+        app(PelanggaranService::class)->catat([
+            'santri_id' => $santri->id,
+            'kategori_id' => $kategori->id,
+            'tahun_ajaran_id' => $ta->id,
+            'tanggal' => now()->toDateString(),
+        ], $this->keamanan());
+
+        $sp = SuratPeringatan::where('santri_id', $santri->id)->firstOrFail();
+        $this->assertSame(3, $sp->level);
+        $this->assertSame('draft', $sp->status);
+        $this->assertSame(35, $santri->fresh()->poin_tahun_ini);
+        $this->assertSame(3, $this->rekomendasiLevel($santri));
+    }
+
+    public function test_rekomendasi_tampil_dan_bisa_diproses_jadi_draf(): void
+    {
+        $this->aturPengaturan(['sp1_poin' => 10, 'sp2_poin' => 20, 'sp3_poin' => 30]);
+        $ta = $this->tahunAjaran();
+        $santri = $this->santri();
+        $kategori = $this->kategori('berat', 35);
+        $keamanan = $this->keamanan();
+
+        app(PelanggaranService::class)->catat([
+            'santri_id' => $santri->id,
+            'kategori_id' => $kategori->id,
+            'tahun_ajaran_id' => $ta->id,
+            'tanggal' => now()->toDateString(),
+        ], $keamanan);
+
+        // Hapus draf otomatis agar alur proses manual diuji dari awal.
+        SuratPeringatan::where('santri_id', $santri->id)->delete();
+
+        $this->actingAs($keamanan)
+            ->get("/santri/{$santri->id}")
+            ->assertOk()
+            ->assertSee('Rekomendasi SP')
+            ->assertSee('Buat draf SP 3');
+
+        $this->actingAs($this->pemilik())
+            ->post("/santri/{$santri->id}/rekomendasi-sp")
+            ->assertForbidden();
+
+        $this->actingAs($keamanan)
+            ->post("/santri/{$santri->id}/rekomendasi-sp")
+            ->assertRedirect();
+
+        $sp = SuratPeringatan::where('santri_id', $santri->id)->firstOrFail();
+        $this->assertSame(3, $sp->level);
+        $this->assertSame('draft', $sp->status);
+        $this->assertSame($keamanan->id, $sp->dibuat_oleh);
+    }
+
+    private function rekomendasiLevel(Santri $santri): int
+    {
+        return (int) (app(\App\Services\SuratPeringatanService::class)->rekomendasi($santri)['level'] ?? 0);
     }
 
     public function test_override_poin_admin_menghitung_ulang_dan_masuk_audit(): void

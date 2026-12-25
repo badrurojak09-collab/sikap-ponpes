@@ -9,6 +9,7 @@ use App\Models\TahunAjaran;
 use App\Models\User;
 use App\Services\AuditService;
 use App\Services\PoinService;
+use App\Services\SuratPeringatanService;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Gate;
 
@@ -17,6 +18,7 @@ class SantriController extends Controller
     public function __construct(
         private AuditService $audit,
         private PoinService $poin,
+        private SuratPeringatanService $surat,
     ) {}
 
     public function index(Request $request)
@@ -90,6 +92,7 @@ class SantriController extends Controller
             'arsip' => $santri->arsipTahunan()->with('tahunAjaran')->orderByDesc('id')->get(),
             'sanksi' => $santri->sanksi()->orderByDesc('tanggal_mulai')->get(),
             'rekap' => $this->poin->rekapTingkat($santri, $tahunAjaran),
+            'rekomendasi' => $this->surat->rekomendasi($santri, $tahunAjaran),
         ]);
     }
 

@@ -4,7 +4,7 @@
 @section('subjudul', 'Kop, isi surat, dan penandatangan. Gunakan variabel dinamis di bawah.')
 
 @php
-    $kopBawaan = "PONDOK PESANTREN AL-HIKMAH\nJl. Raya Pesantren No. 1, Jawa Timur";
+    $kopBawaan = "{{nama_pondok}}\n{{alamat_pondok}}";
     $isiBawaan = "Yang bertanda tangan di bawah ini menetapkan Surat Peringatan {{level_sp}} kepada:\n\n"
         ."Nama santri: {{nama_santri}}\nNIS: {{nis}}\nJenjang: {{jenjang}}\nKamar: {{kamar}}\n\n"
         ."Poin tahun ajaran berjalan: {{poin_tahun_ini}}\nPoin akumulasi: {{poin_akumulasi}}\n\n"

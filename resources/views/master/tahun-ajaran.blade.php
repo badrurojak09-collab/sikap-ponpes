@@ -65,9 +65,6 @@
                                 <label class="text-xs flex items-center gap-2">
                                     <input type="checkbox" name="konfirmasi" value="1" required> Saya paham data akan diarsipkan
                                 </label>
-                                <label class="text-xs flex items-center gap-2">
-                                    <input type="checkbox" name="lewat_antrean" value="1"> Lewat antrean (job)
-                                </label>
                                 <button class="btn btn-emas btn-kecil" type="submit">Tutup tahun ajaran</button>
                             </form>
                         @endunless

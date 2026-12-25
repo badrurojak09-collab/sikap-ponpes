@@ -82,27 +82,27 @@ class ResetTahunanTest extends TestCase
         app(ResetTahunanService::class)->tutup($taLalu->fresh(), $this->admin());
     }
 
-    public function test_admin_bisa_menutup_tahun_lewat_antrean_job(): void
-    {
-        [$taLalu] = $this->siapkanData();
-
-        \Illuminate\Support\Facades\Queue::fake();
-
-        $this->actingAs($this->admin())
-            ->post("/master/tahun-ajaran/{$taLalu->id}/tutup", ['konfirmasi' => 1, 'lewat_antrean' => 1])
-            ->assertRedirect();
-
-        \Illuminate\Support\Facades\Queue::assertPushed(\App\Jobs\ArsipTahunanJob::class);
-    }
-
-    public function test_job_arsip_tahunan_menjalankan_reset(): void
+    public function test_admin_bisa_menutup_tahun_lewat_halaman_master_tanpa_antrean(): void
     {
         [$taLalu, , $santri] = $this->siapkanData();
 
-        (new \App\Jobs\ArsipTahunanJob($taLalu->id))->handle(app(ResetTahunanService::class));
+        $this->actingAs($this->admin())
+            ->post("/master/tahun-ajaran/{$taLalu->id}/tutup", ['konfirmasi' => 1])
+            ->assertRedirect();
 
+        $this->assertNotNull($taLalu->fresh()->ditutup_pada);
         $this->assertSame(0, $santri->fresh()->poin_tahun_ini);
         $this->assertDatabaseHas('arsip_tahunan', ['santri_id' => $santri->id, 'total_poin' => 25]);
+    }
+
+    public function test_perintah_artisan_tahun_ajaran_tutup_berjalan_langsung(): void
+    {
+        [$taLalu, , $santri] = $this->siapkanData();
+
+        $this->artisan('tahun-ajaran:tutup', ['tahun_ajaran' => $taLalu->nama])->assertSuccessful();
+
+        $this->assertNotNull($taLalu->fresh()->ditutup_pada);
+        $this->assertSame(0, $santri->fresh()->poin_tahun_ini);
     }
 
     public function test_poin_akumulasi_tetap_setelah_tahun_berganti(): void

@@ -188,7 +188,7 @@ class DatabaseSeeder extends Seeder
             ['sp1_poin', '30', 'Ambang poin SP 1', 'sp'],
             ['sp2_poin', '60', 'Ambang poin SP 2', 'sp'],
             ['sp3_poin', '100', 'Ambang poin SP 3', 'sp'],
-            ['format_nomor_surat', 'SP-{level}/{urut}/PP-ALHIKMAH/{tahun_ajaran}', 'Format nomor surat', 'sp'],
+            ['format_nomor_surat', 'SP-{level}/{urut}/PP-{pondok}/{tahun_ajaran}', 'Format nomor surat', 'sp'],
             ['wali_fitur_aktif', '1', 'Fitur wali santri', 'wali'],
             ['wali_wajib', '0', 'Data wali wajib', 'wali'],
         ];
@@ -205,9 +205,9 @@ class DatabaseSeeder extends Seeder
         return TemplateSurat::updateOrCreate(
             ['nama' => 'Template SP Utama'],
             [
-                'kop' => "PONDOK PESANTREN AL-HIKMAH\nJl. Raya Pesantren No. 1, Kabupaten Malang, Jawa Timur\nWebsite: ponpes-alhikmah.test | Email: info@ponpes-alhikmah.test",
-                'isi' => "Yang bertanda tangan di bawah ini, Pengurus Pondok Pesantren Al-Hikmah, menetapkan Surat Peringatan {{level_sp}} kepada santri:\n\nNama: {{nama_santri}}\nNIS: {{nis}}\nJenjang: {{jenjang}}\nKamar/Asrama: {{kamar}}\n\nBerdasarkan evaluasi kedisiplinan tahun ajaran {{tahun_ajaran}}, yang bersangkutan memperoleh poin pelanggaran sebagai berikut:\n\nPoin tahun ajaran berjalan: {{poin_tahun_ini}} poin\nPoin akumulasi selama mondok: {{poin_akumulasi}} poin\n\nPelanggaran pemicu:\n{{ringkasan_pelanggaran}}\n\nSehubungan dengan hal tersebut, santri wajib mengikuti pembinaan yang ditetapkan Keamanan Pondok dan menghadap Pengasuh. Surat peringatan ini berlaku sampai dengan berakhirnya tahun ajaran {{tahun_ajaran}}.\n\nDemikian surat peringatan ini dibuat untuk dilaksanakan dengan penuh tanggung jawab.",
-                'catatan_kaki' => 'Surat ini merupakan dokumen resmi Pondok Pesantren Al-Hikmah. Tembusan: arsip keamanan, wali santri.',
+                'kop' => "{{nama_pondok}}\n{{alamat_pondok}}\nWebsite: ponpes-alhikmah.test | Email: info@ponpes-alhikmah.test",
+                'isi' => "Yang bertanda tangan di bawah ini, Pengurus {{nama_pondok}}, menetapkan Surat Peringatan {{level_sp}} kepada santri:\n\nNama: {{nama_santri}}\nNIS: {{nis}}\nJenjang: {{jenjang}}\nKamar/Asrama: {{kamar}}\n\nBerdasarkan evaluasi kedisiplinan tahun ajaran {{tahun_ajaran}}, yang bersangkutan memperoleh poin pelanggaran sebagai berikut:\n\nPoin tahun ajaran berjalan: {{poin_tahun_ini}} poin\nPoin akumulasi selama mondok: {{poin_akumulasi}} poin\n\nPelanggaran pemicu:\n{{ringkasan_pelanggaran}}\n\nSehubungan dengan hal tersebut, santri wajib mengikuti pembinaan yang ditetapkan Keamanan Pondok dan menghadap Pengasuh. Surat peringatan ini berlaku sampai dengan berakhirnya tahun ajaran {{tahun_ajaran}}.\n\nDemikian surat peringatan ini dibuat untuk dilaksanakan dengan penuh tanggung jawab.",
+                'catatan_kaki' => 'Surat ini merupakan dokumen resmi {{nama_pondok}}. Tembusan: arsip keamanan, wali santri.',
                 'nama_keamanan' => 'Ust. Ahmad Fauzi',
                 'jabatan_keamanan' => 'Kepala Keamanan',
                 'nama_pengasuh' => 'KH. Abdul Rahman',

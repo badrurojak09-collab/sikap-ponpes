@@ -58,11 +58,16 @@ class EksporTest extends TestCase
         $berkas = tempnam(sys_get_temp_dir(), 'uji').'.xlsx';
         file_put_contents($berkas, $isi);
 
-        $zip = new \ZipArchive();
-        $this->assertTrue($zip->open($berkas) === true);
-        $this->assertNotFalse($zip->getFromName('xl/worksheets/sheet1.xml'));
-        $this->assertStringContainsString('Santri Ekspor', (string) $zip->getFromName('xl/worksheets/sheet1.xml'));
-        $zip->close();
+        // File harus bisa dibaca kembali oleh PhpSpreadsheet.
+        $spreadsheet = \PhpOffice\PhpSpreadsheet\IOFactory::load($berkas);
+        $lembar = $spreadsheet->getActiveSheet();
+
+        $this->assertSame('Pelanggaran', $lembar->getTitle());
+        $this->assertSame('Nama Santri', $lembar->getCell('C1')->getValue());
+        $this->assertSame('Santri Ekspor', $lembar->getCell('C2')->getValue());
+        $this->assertTrue($lembar->getStyle('A1')->getFont()->getBold());
+
+        $spreadsheet->disconnectWorksheets();
         @unlink($berkas);
     }
 
